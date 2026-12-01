@@ -1,0 +1,279 @@
+
+import streamlit as st
+import google.generativeai as genai
+import html
+import re
+
+# =====================================
+# 1. 페이지 설정
+# =====================================
+st.set_page_config(
+    page_title="AI 교육 소감문 작성기",
+    page_icon="✍️",
+    layout="centered"
+)
+
+# =====================================
+# 2. 디자인 CSS
+# =====================================
+st.markdown("""
+<style>
+.stApp {
+    background-color: #f7f9fc;
+}
+.main .block-container {
+    max-width: 850px;
+    padding-top: 2rem;
+}
+.header-box {
+    background: linear-gradient(135deg, #2563eb, #60a5fa);
+    padding: 30px;
+    border-radius: 18px;
+    color: white;
+    text-align: center;
+    margin-bottom: 25px;
+}
+.header-box h1 {
+    color: white;
+    font-size: 30px;
+}
+.header-box p {
+    color: white;
+    font-size: 16px;
+}
+.result-box {
+    background: white;
+    padding: 25px;
+    border-radius: 15px;
+    border: 1px solid #dbeafe;
+    line-height: 2;
+    white-space: pre-wrap;
+}
+div.stButton > button {
+    border-radius: 10px;
+    font-weight: bold;
+}
+</style>
+""", unsafe_allow_html=True)
+
+# =====================================
+# 3. 제목
+# =====================================
+st.markdown("""
+<div class="header-box">
+    <h1>✍️ AI 교육 소감문 작성기</h1>
+    <p>교육에서 배운 점과 느낀 점을 진솔한 글로 완성해 보세요.</p>
+</div>
+""", unsafe_allow_html=True)
+
+# =====================================
+# 4. 핵심 단어 30개
+# =====================================
+words = {
+    "배움과 깨달음": [
+        "깨달음", "통찰", "시야", "역량",
+        "밑거름", "방향성", "전환점", "재발견"
+    ],
+    "감정과 태도": [
+        "보람", "감사", "설렘", "열정",
+        "진정성", "자부심", "경외감", "여운"
+    ],
+    "과정과 노력": [
+        "도전", "시행착오", "인내", "성실함",
+        "끈기", "몰입", "극복", "헌신"
+    ],
+    "협력과 미래": [
+        "소통", "연대", "공감", "배려",
+        "성장", "도약"
+    ]
+}
+
+all_words = [
+    word
+    for category in words.values()
+    for word in category
+]
+
+# =====================================
+# 5. Gemini API 설정
+# =====================================
+try:
+    api_key = st.secrets["gemini_api"]
+    genai.configure(api_key=api_key)
+    model = genai.GenerativeModel("gemini-2.5-flash")
+    api_ready = True
+except Exception:
+    api_ready = False
+
+# =====================================
+# 6. 사용자 입력
+# =====================================
+st.subheader("📝 소감문 작성 정보")
+
+education = st.text_input(
+    "어떤 교육을 받으셨나요?",
+    placeholder="예: 인공지능 활용 교육, 직무역량 강화 교육"
+)
+
+char_count = st.radio(
+    "원하는 소감문 글자 수를 선택하세요.",
+    [300, 500, 800, 1000, 1500],
+    horizontal=True,
+    format_func=lambda x: f"{x:,}자"
+)
+
+feeling = st.text_area(
+    "교육을 통해 느낀 점이나 기억에 남는 내용을 적어주세요. (선택사항)",
+    placeholder="예: 새로운 기술을 배울 수 있어서 유익했고, 실제 업무에도 활용해 보고 싶습니다.",
+    height=120
+)
+
+st.caption("간단한 소감을 입력하지 않아도 교육명만으로 소감문을 작성할 수 있습니다.")
+
+# =====================================
+# 7. 단어 안내
+# =====================================
+with st.expander("📚 소감문 작성에 활용할 핵심 단어 30개 보기"):
+    for category, category_words in words.items():
+        st.markdown(f"**{category}**")
+        st.write(" · ".join(category_words))
+
+# =====================================
+# 8. 소감문 생성 함수
+# =====================================
+def generate_review(education, char_count, feeling):
+
+    keyword_text = ", ".join(all_words)
+
+    prompt = f"""
+당신은 교육 소감문을 전문적으로 작성하는 한국어 글쓰기 전문가입니다.
+
+다음 정보를 바탕으로 교육 소감문을 작성하세요.
+
+[교육 정보]
+교육명: {education}
+
+[사용자가 작성한 간단한 소감]
+{feeling if feeling.strip() else "사용자 입력 없음. 교육명과 일반적인 교육 목적을 바탕으로 작성할 것."}
+
+[글자 수]
+약 {char_count}자
+
+[활용 핵심 단어 30개]
+{keyword_text}
+
+[작성 지침]
+1. 한국어로 작성하세요.
+2. 공식적이고 정중한 문체를 사용하세요.
+3. 진솔하고 감성적인 표현을 적절히 포함하세요.
+4. 교육을 통해 배운 점, 깨달은 점, 느낀 점을 구체적으로 서술하세요.
+5. 앞으로의 실천 계획이나 활용 방안으로 마무리하세요.
+6. 핵심 단어를 문맥에 맞게 자연스럽게 활용하세요.
+7. 모든 단어를 억지로 넣지 마세요.
+8. 사용자가 입력한 소감이 있다면 그 내용을 충실히 반영하세요.
+9. 교육에 관한 구체적인 사실을 임의로 만들어내지 마세요.
+10. 소감문 본문만 출력하세요. 제목이나 작성 안내는 제외하세요.
+11. 요청한 글자 수에 최대한 가깝게 작성하세요.
+12. 과장되거나 지나치게 추상적인 표현은 피하세요.
+
+소감문을 작성하세요.
+"""
+
+    response = model.generate_content(
+        prompt,
+        generation_config={
+            "temperature": 0.7,
+            "max_output_tokens": 3000
+        }
+    )
+
+    return response.text.strip()
+
+# =====================================
+# 9. 결과 초기화
+# =====================================
+if "review" not in st.session_state:
+    st.session_state.review = ""
+
+if "last_education" not in st.session_state:
+    st.session_state.last_education = ""
+
+# =====================================
+# 10. 생성 버튼
+# =====================================
+st.divider()
+
+if st.button("✨ AI 소감문 작성하기", type="primary", use_container_width=True):
+
+    if not education.strip():
+        st.warning("교육명을 입력해 주세요.")
+
+    elif not api_ready:
+        st.error("Gemini API 키를 확인해 주세요. Streamlit Secrets에 gemini_api가 설정되어 있어야 합니다.")
+
+    else:
+        with st.spinner("AI가 정성껏 소감문을 작성하고 있습니다..."):
+            try:
+                st.session_state.review = generate_review(
+                    education,
+                    char_count,
+                    feeling
+                )
+                st.session_state.last_education = education
+
+            except Exception as e:
+                st.error(f"소감문 작성 중 오류가 발생했습니다: {e}")
+
+# =====================================
+# 11. 결과 출력
+# =====================================
+if st.session_state.review:
+
+    st.divider()
+    st.subheader("📖 완성된 교육 소감문")
+
+    safe_review = html.escape(st.session_state.review)
+
+    st.markdown(
+        f'<div class="result-box">{safe_review}</div>',
+        unsafe_allow_html=True
+    )
+
+    actual_count = len(
+        re.sub(r"\s", "", st.session_state.review)
+    )
+
+    st.caption(
+        f"공백 제외 약 {actual_count:,}자"
+    )
+
+    # 복사 기능
+    copy_text = st.session_state.review
+
+    st.code(copy_text, language=None)
+
+    st.download_button(
+        label="📥 소감문 TXT 파일 다운로드",
+        data=st.session_state.review,
+        file_name="교육_소감문.txt",
+        mime="text/plain",
+        use_container_width=True
+    )
+
+    if st.button("🔄 소감문 다시 작성하기", use_container_width=True):
+        st.session_state.review = ""
+        st.rerun()
+
+    st.info("위 소감문을 복사하거나 TXT 파일로 다운로드할 수 있습니다.")
+
+# =====================================
+# 12. 하단 안내
+# =====================================
+st.divider()
+
+st.markdown(
+    "<div style='text-align:center; color:#888;'>"
+    "AI 교육 소감문 작성기 | Powered by Gemini AI"
+    "</div>",
+    unsafe_allow_html=True
+)
